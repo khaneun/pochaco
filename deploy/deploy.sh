@@ -38,6 +38,9 @@ rsync -avz --delete \
     --exclude='*.pyc' \
     --exclude='data/' \
     --exclude='logs/' \
+    --exclude='backup/' \
+    --exclude='*.bak*' \
+    --exclude='.claude/' \
     --exclude='.git/' \
     --exclude='*.db' \
     --exclude='*.db-wal' \

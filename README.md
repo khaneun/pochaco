@@ -4,6 +4,11 @@
 Claude / GPT-4o / Gemini 중 선택한 LLM이 실시간 시장 데이터를 분석해 **8코인 분산 포트폴리오**를 구성하고,
 포트폴리오 종합 P&L을 기반으로 익절·손절을 자동으로 관리합니다.
 
+> **v6.0 (2026-12) 운영 모드: 일봉 추세추종** — `STRATEGY_MODE=trend`.
+> BTC·ETH 50:50, 전일 종가가 50일 이동평균 위면 보유·아래면 현금. 매일 09:05 KST 1회 실행.
+> 5분봉 LLM 단타 엔진(아래 기능 목록)은 백테스트·실거래 모두 수수료 후 EV<0으로 확인되어
+> 운영에서 내리고 `STRATEGY_MODE=legacy`로만 동작합니다. 근거는 `release-note.md` v6.0.0 참조.
+
 ---
 
 ## 주요 기능
@@ -233,7 +238,15 @@ DASHBOARD_PORT=8080
 
 # ── 실행 모드 (EC2 서비스는 true) ──────────
 HEADLESS=false
+
+# ── 전략 모드 (v6.0) ───────────────────────
+STRATEGY_MODE=trend          # trend = 일봉 추세추종 / legacy = 5분봉 LLM 엔진
+TREND_SYMBOLS=BTC,ETH        # 동일 비중 대상
+TREND_SMA_DAYS=50            # 종가 > SMA(N) 이면 보유
+TREND_DRY_RUN=false          # true = 주문 없이 신호·알림만
 ```
+
+일봉 백테스트 재현: `.venv/bin/python -m backtest.trend_daily [--cost 0.001]`
 
 전체 설정 목록은 `.env.example` 참조.
 

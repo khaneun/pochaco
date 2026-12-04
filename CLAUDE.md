@@ -24,6 +24,7 @@ strategy/
     portfolio_evaluator.py # 포트폴리오 평가가 (매매 성과 분석·파라미터 제안)
     meta_evaluator.py    # 총괄 평가가 (3시간 주기 전문가 평가·점수화·피드백)
   agent_coordinator.py   # AgentCoordinator — 6개 Agent 오케스트레이션
+  trend_follower.py      # v6 일봉 추세추종 (STRATEGY_MODE=trend, 현 운영 모드)
   ai_agent.py            # 데이터 클래스 (AgentDecision, TradeEvaluation) + 레거시 TradingAgent
   trading_engine.py      # 핵심 매매 루프 + 스마트 매도 상태 머신
   strategy_optimizer.py  # 매매 직후 다음 TP/SL 최적화
@@ -41,6 +42,7 @@ dashboard/
   web_server.py          # HTTP 웹 대시보드 (종합 + 전문가 실적표 2페이지)
                          # API: /api/status, /api/experts, /api/liquidate
                          #      /api/agent/prompt, /api/agent/chat, /api/agent/update_prompt
+ops/sweep_dust.py        # 최소주문 미만 잔여 코인 일회성 정리 (보충매수→전량매도)
 ops/disk_guard.py        # 디스크 가드 — 보관기간·용량 버퍼 정리 (<app>-diskguard.timer 매시)
 deploy/
   deploy.sh              # EC2 rsync 배포 스크립트 (venv 재생성 포함)
@@ -213,7 +215,20 @@ is_on_cooldown(symbol) -> bool
 
 ---
 
-## 매매 전략 핵심 수치 (trading_engine.py) — v4.4
+## 운영 전략 — v6.0 일봉 추세추종 (trend_follower.py)
+
+| 항목 | 값 |
+|------|----|
+| 모드 | `STRATEGY_MODE=trend` (legacy = 아래 5분봉 엔진) |
+| 대상 | `TREND_SYMBOLS` BTC,ETH 동일 비중 |
+| 신호 | 업비트 공개 일봉, 전일 종가 > SMA(`TREND_SMA_DAYS`=50) → 보유 / 아니면 전량 매도 |
+| 실행 | 매일 09:05 KST + 기동 직후 1회 (실잔고 기준 멱등) |
+| 미가동 | trend 모드에선 5분봉 엔진 스레드·3시간 MetaEvaluator 미가동 |
+| 근거 | `backtest/trend_daily.py` — OOS(2022~) CAGR +34% / MDD -31% |
+
+약세장(신호 off)에는 현금 대기가 정상 동작. 파라미터 변경은 `backtest.trend_daily`로 OOS 확인 후에만.
+
+## (legacy) 매매 전략 핵심 수치 (trading_engine.py) — v4.4
 
 | 파라미터 | 범위 |
 |---------|------|
@@ -316,7 +331,7 @@ rsync -avz --delete \
 
 ## 작업 시 주의사항
 
-- **테스트 없음** — 수동 검증 필요, 새 테스트 추가 시 `tests/` 디렉토리 생성
+- **테스트** — `tests/` (unittest): `.venv/bin/python -m unittest discover tests`
 - **동시성** — DB 세션은 반드시 `_session()` context manager 사용; 공유 상태에는 `threading.Lock()` 적용
 - **부분 실패 허용** — 코인 1개 조회 실패가 전체 사이클을 중단시키면 안 됨
 - **알림 이중 장애 방지** — 텔레그램 발송 실패가 매매 로직 예외로 전파되지 않도록 분리
