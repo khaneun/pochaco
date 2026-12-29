@@ -24,12 +24,14 @@ class TradingScheduler:
         get_daily_start_krw,          # callable: () -> float
         notifier=None,                # TelegramBot (선택)
         coordinator=None,             # AgentCoordinator (선택)
+        trend=None,                   # TrendFollower (선택, v6.0)
     ):
         self._client = client
         self._repo = repo
         self._get_daily_start_krw = get_daily_start_krw
         self._notifier = notifier
         self._coordinator = coordinator
+        self._trend = trend
         self._scheduler = BackgroundScheduler(timezone="Asia/Seoul")
 
     def start(self) -> None:
@@ -55,12 +57,26 @@ class TradingScheduler:
                 id="meta_evaluation",
                 replace_existing=True,
             )
+        # 매일 1회 일봉 추세추종 리밸런싱 (v6.0)
+        trend_str = ""
+        if self._trend:
+            from config import settings
+            self._scheduler.add_job(
+                lambda: self._trend.run_once("일일 스케줄"),
+                CronTrigger(hour=settings.TREND_RUN_HOUR, minute=settings.TREND_RUN_MINUTE),
+                id="trend_daily",
+                replace_existing=True,
+                misfire_grace_time=3600,
+            )
+            trend_str = f" / {settings.TREND_RUN_HOUR:02d}:{settings.TREND_RUN_MINUTE:02d} 추세추종"
         self._scheduler.start()
         meta_str = " / 3시간 주기 총괄평가" if self._coordinator else ""
-        logger.info(f"스케줄러 시작 (23:50 백업 / 23:55 리포트{meta_str})")
+        logger.info(f"스케줄러 시작 (23:50 백업 / 23:55 리포트{meta_str}{trend_str})")
 
     def stop(self) -> None:
-        self._scheduler.shutdown(wait=False)
+        # 시그널 핸들러와 main 종료부가 각각 호출 — 이중 shutdown 예외 방지
+        if self._scheduler.running:
+            self._scheduler.shutdown(wait=False)
 
     # ------------------------------------------------------------------ #
     #  일별 성과 저장                                                       #
@@ -93,7 +109,16 @@ class TradingScheduler:
             except Exception as pe:
                 logger.warning(f"포트폴리오 평가액 조회 실패: {pe}")
 
-            starting_krw = self._get_daily_start_krw()
+            # 시작 총자산 = 직전 리포트의 종료 총자산 (재기동해도 유지)
+            #   직전 리포트가 없을 때만 기동 시 총자산으로 폴백
+            boot_krw = self._get_daily_start_krw()
+            starting_krw = boot_krw
+            try:
+                prev = self._repo.get_previous_daily_report(today)
+                if prev and prev.ending_krw > 0:
+                    starting_krw = prev.ending_krw
+            except Exception as re_:
+                logger.warning(f"[일별 리포트] 직전 리포트 조회 실패 — 기동 자산으로 폴백: {re_}")
 
             recent = self._repo.get_recent_trades(200)
             today_trades = [
@@ -131,6 +156,7 @@ class TradingScheduler:
                         pnl_pct=report.pnl_pct,
                         trade_count=len(today_trades),
                         win_count=win_count,
+                        boot_krw=boot_krw,
                     )
                 except Exception as ne:
                     logger.warning(f"텔레그램 일별 리포트 알림 실패: {ne}")

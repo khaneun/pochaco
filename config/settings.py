@@ -111,6 +111,14 @@ class Settings(BaseSettings):
     ENTRY_RSI_MAX: float = 75.0            # 1h RSI 상한 — 코인별 프로파일 임계값보다 우선
     ENTRY_DRAWDOWN_STOP_PCT: float = 0.0   # 기준자산 대비 손실 % 도달 시 신규 진입 자동 정지 (0=비활성)
     ENTRY_BASELINE_KRW: float = 0.0        # 드로다운 기준 총자산 (0이면 기동 시 총자산)
+    # 전략 모드 (v6.0) — "trend": 일봉 추세추종(TrendFollower), "legacy": 5분봉 LLM 엔진
+    STRATEGY_MODE: str = "legacy"
+    TREND_SYMBOLS: str = "BTC,ETH"         # 추세추종 대상 (동일 비중)
+    TREND_SMA_DAYS: int = 50               # 종가 > SMA(N) 이면 보유
+    TREND_RUN_HOUR: int = 9                # 실행 시각 KST (업비트 일봉 마감 09:00 직후)
+    TREND_RUN_MINUTE: int = 5
+    TREND_DRY_RUN: bool = False            # True = 주문 없이 신호·알림만
+    TREND_SWEEP_OTHERS: bool = True        # 대상 외 코인(최소주문 이상) 자동 매도
 
     # ---------------------------------------------------------------- #
     #  AWS                                                              #

@@ -22,6 +22,7 @@ from core.llm_provider import get_llm_provider
 from core.telegram_bot import TelegramBot
 from database import TradeRepository
 from strategy import MarketAnalyzer, TradingEngine, StrategyOptimizer, CoinSelector, AgentCoordinator
+from strategy.trend_follower import TrendFollower
 from strategy.agents import (
     MarketAnalyst, AssetManager, InvestmentStrategist, BuyStrategist,
     SellStrategist, PortfolioEvaluator, MetaEvaluator,
@@ -140,12 +141,19 @@ def main() -> None:
     else:
         logger.info("텔레그램 봇 비활성화 (.env에서 TELEGRAM_ENABLED=true 설정)")
 
+    # v6.0 전략 모드 — trend: 일봉 추세추종만 가동 (5분봉 엔진·3시간 LLM 총괄평가 미가동)
+    trend_mode = settings.STRATEGY_MODE.lower() == "trend"
+    trend: TrendFollower | None = None
+    if trend_mode:
+        trend = TrendFollower(client, repo, notifier=telegram, is_paused=lambda: engine.is_paused)
+
     scheduler = TradingScheduler(
         client=client,
         repo=repo,
-        get_daily_start_krw=lambda: engine.daily_start_krw,
+        get_daily_start_krw=(lambda: trend.daily_start_krw) if trend else (lambda: engine.daily_start_krw),
         notifier=telegram,
-        coordinator=coordinator,
+        coordinator=None if trend_mode else coordinator,
+        trend=trend,
     )
     dashboard = Dashboard(client, repo)
 
@@ -184,18 +192,33 @@ def main() -> None:
     # 스케줄러 시작 (백그라운드: 백업·리포트·총괄평가)
     scheduler.start()
 
-    # 매매 엔진 시작 (백그라운드 스레드)
-    engine_thread = threading.Thread(
-        target=engine.run,
-        daemon=True,
-        name="trading-engine",
-    )
-    engine_thread.start()
+    if trend:
+        # 기동 직후 1회 실행 — 신호·보유 상태를 실잔고 기준으로 즉시 정합 (멱등)
+        threading.Thread(
+            target=lambda: trend.run_once("기동"),
+            daemon=True,
+            name="trend-startup",
+        ).start()
+        logger.info(f"{settings.APP_NAME} 시작 (HEADLESS={settings.HEADLESS})")
+        logger.info(
+            f"[v6 추세추종 모드] 거래소: {settings.EXCHANGE_PROVIDER} / 대상: {settings.TREND_SYMBOLS} "
+            f"/ SMA{settings.TREND_SMA_DAYS} / 매일 {settings.TREND_RUN_HOUR:02d}:{settings.TREND_RUN_MINUTE:02d} KST"
+            f"{' / DRY RUN' if settings.TREND_DRY_RUN else ''}"
+        )
+        logger.info("5분봉 매매 엔진·3시간 총괄평가 미가동 (STRATEGY_MODE=trend)")
+    else:
+        # 매매 엔진 시작 (백그라운드 스레드)
+        engine_thread = threading.Thread(
+            target=engine.run,
+            daemon=True,
+            name="trading-engine",
+        )
+        engine_thread.start()
 
-    logger.info(f"{settings.APP_NAME} 시작 (HEADLESS={settings.HEADLESS})")
-    logger.info(f"거래소: {settings.EXCHANGE_PROVIDER} / LLM 공급자: {settings.LLM_PROVIDER} / 감시 주기: {settings.POSITION_CHECK_INTERVAL}초")
-    logger.info(f"포트폴리오 모드: {settings.PORTFOLIO_SIZE}개 코인 균등 분산")
-    logger.info("8개 전문가 Agent 시스템 활성화 (합의 기반)")
+        logger.info(f"{settings.APP_NAME} 시작 (HEADLESS={settings.HEADLESS})")
+        logger.info(f"거래소: {settings.EXCHANGE_PROVIDER} / LLM 공급자: {settings.LLM_PROVIDER} / 감시 주기: {settings.POSITION_CHECK_INTERVAL}초")
+        logger.info(f"포트폴리오 모드: {settings.PORTFOLIO_SIZE}개 코인 균등 분산")
+        logger.info("8개 전문가 Agent 시스템 활성화 (합의 기반)")
 
     if settings.HEADLESS:
         logger.info("헤드리스 모드 — 웹 대시보드 및 텔레그램으로 모니터링하세요.")

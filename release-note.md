@@ -2,6 +2,62 @@
 
 ---
 
+## v6.0.1 (2026-12-29)
+
+### fix: 일별 성과 리포트 시작값 고정 버그
+
+- 원인: 리포트의 "시작" 총자산이 봇 기동 시 1회만 기록되어(`trend_follower.daily_start_krw`)
+  매일 같은 값으로 표시 — "일별" 손익이 실제로는 기동 이후 누적 손익이었음
+- 수정: 시작 = **직전 일별 리포트의 종료 총자산**(DB 조회, 재기동해도 유지),
+  직전 리포트가 없을 때만 기동 시 총자산으로 폴백 (`scheduler/jobs.py`,
+  `TradeRepository.get_previous_daily_report`)
+- 텔레그램 리포트: `당일` 손익 + `누적`(기동 시 총자산 대비) 손익 분리 표시
+- 테스트: `tests/test_daily_report.py`
+
+---
+
+## v6.0.0 (2026-12-05)
+
+### feat: 일봉 추세추종 전환 — 5분봉 LLM 단타 운영 중단
+
+#### 배경
+- 5분봉 단타는 진입신호·청산튜닝·빈도·리드-래그·오더북 불균형 어느 것도 수수료(왕복 0.08%) 후
+  EV>0 미달. 10/20 v5.1 재진입도 두 봇 모두 3주 내 -10% 드로다운 자동정지.
+- **보유기간 연장으로 비용 비중을 무의미하게** 만드는 방향 전환. 업비트 일봉 9년치 백테스트에서
+  BTC+ETH 50:50 · 종가>SMA50 보유 규칙이 처음으로 견고한 EV>0:
+  - 전체(2017-09~) CAGR +88% / MDD -54% (매수보유 +34% / -92%)
+  - **OOS(2022~) CAGR +34% / MDD -31%** (매수보유 -3% / -65%)
+  - SMA 10~200 전 구간 OOS 양수(+17~40%), 편도비용 0.3%에도 +29%
+  - 약점: 약세장 연도 손실(2022 -29%), MDD -25~-40% 감수. 알트 유니버스·횡단면 모멘텀은 기각.
+
+#### 매매 (`strategy/trend_follower.py`, `STRATEGY_MODE=trend`)
+- 매일 09:05 KST(업비트 일봉 마감 직후) + 기동 직후 1회 실행
+- 코인별 전일 종가 > SMA(`TREND_SMA_DAYS`)면 보유, 아니면 전량 매도 — 신호는 업비트 공개 일봉
+  (백테스트와 동일 소스, 빗썸 봇에도 적용)
+- 진입금 = (KRW + 대상 코인 평가액) / 대상 수, 보유 중 비중 리밸런싱 없음
+- 보유 여부는 거래소 실잔고로 판단 → 상태 파일 없이 재시작 멱등
+- 대상 외 코인(최소주문 이상)은 자동 매도 (`TREND_SWEEP_OTHERS`)
+- 텔레그램 `/pause` 시 주문 생략, 매 실행 결과 텔레그램 보고
+- trend 모드에서는 5분봉 엔진 스레드·3시간 MetaEvaluator(LLM) 미가동
+
+#### 설정 (`config/settings.py`)
+`STRATEGY_MODE`(legacy|trend) · `TREND_SYMBOLS` · `TREND_SMA_DAYS` · `TREND_RUN_HOUR/MINUTE` ·
+`TREND_DRY_RUN` · `TREND_SWEEP_OTHERS` — 기본값 legacy라 기존 동작 유지
+
+#### 백테스트 (`backtest/`)
+- `daily_data.py` — 업비트 KRW 일봉 전체 이력 페이지네이션 수집 → `data/daily/` 캐시
+- `trend_daily.py` — 종가신호→익일시가 체결, bh/sma/donchian/횡단면모멘텀 × 4개 유니버스, IS/OOS 분리
+
+#### 운영
+- `ops/sweep_dust.py` — 최소주문 미만 잔여 코인 보충매수→전량매도 일회성 정리
+  (배포 시 실행: pochaco 6종 +11,426원, kuromi 11종 +21,158원 회수)
+- `deploy/deploy.sh` rsync 제외 목록에 `backup/`·`*.bak*`·`.claude/` 추가
+  (기존엔 `--delete`가 서버 DB 일일백업과 패치 백업을 삭제하는 결함)
+- kuromi-backtest.timer 비활성화 (11/06~ 매일 OOM, pochaco와 동일하게 백테스트는 로컬 전용)
+- `tests/test_trend_follower.py` — 가짜 거래소로 진입·청산·멱등·먼지·일시정지 검증 (8건)
+
+---
+
 ## v5.1.0 (2026-10-20)
 
 ### feat: 리스크 제한 재진입 + 운영 가드 (디스크·OOM 재발 방지)
