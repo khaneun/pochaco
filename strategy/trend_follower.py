@@ -77,6 +77,7 @@ class TrendFollower:
         self._sma_days = settings.TREND_SMA_DAYS
         self._dry_run = settings.TREND_DRY_RUN
         self._lock = threading.Lock()
+        # 기동 시 총자산 (리포트 누적 기준·직전 리포트 없을 때 시작값 폴백)
         self.daily_start_krw: float = 0.0
         self.last_signals: list[TrendSignal] = []
 

@@ -413,6 +413,26 @@ class TradeRepository:
             db.expunge(report)
             return report
 
+    def get_previous_daily_report(self, date_str: str) -> DailyReport | None:
+        """date_str 이전 날짜 중 가장 최근 일별 리포트.
+
+        Args:
+            date_str: 기준 날짜 (YYYY-MM-DD, 미포함)
+
+        Returns:
+            직전 리포트 또는 None
+        """
+        with self._session() as db:
+            row = (
+                db.query(DailyReport)
+                .filter(DailyReport.date < date_str)
+                .order_by(DailyReport.date.desc())
+                .first()
+            )
+            if row:
+                db.expunge(row)
+            return row
+
     def get_recent_reports(self, limit: int = 7) -> list[DailyReport]:
         with self._session() as db:
             rows = db.query(DailyReport).order_by(DailyReport.date.desc()).limit(limit).all()

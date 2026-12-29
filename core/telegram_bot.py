@@ -166,15 +166,33 @@ class TelegramBot:
         pnl_pct: float,
         trade_count: int,
         win_count: int,
+        boot_krw: float = 0.0,
     ) -> None:
+        """일별 성과 리포트 발송.
+
+        Args:
+            starting_krw: 전일 종료 총자산 (당일 시작)
+            ending_krw: 당일 종료 총자산
+            pnl_krw / pnl_pct: 당일 손익
+            boot_krw: 봇 기동 시 총자산 (0이면 누적 줄 생략)
+        """
         sign = "+" if pnl_krw >= 0 else ""
         icon = "📈" if pnl_krw >= 0 else "📉"
-        loss_count = trade_count // 2 - win_count if trade_count > 0 else 0
+        loss_count = max(0, trade_count // 2 - win_count) if trade_count > 0 else 0
+        cum_line = ""
+        if boot_krw > 0:
+            cum = ending_krw - boot_krw
+            csign = "+" if cum >= 0 else ""
+            cum_line = (
+                f"누적: {csign}{cum:,.0f} 원 ({csign}{cum / boot_krw * 100:.2f}%) "
+                f"— 기동 시 {boot_krw:,.0f} 원 대비\n"
+            )
         self.send(
             f"{icon} <b>일별 성과 리포트 ({date})</b>\n"
-            f"시작: {starting_krw:,.0f} 원\n"
+            f"시작: {starting_krw:,.0f} 원 (전일 종료)\n"
             f"종료: {ending_krw:,.0f} 원\n"
-            f"손익: {sign}{pnl_krw:,.0f} 원 ({sign}{pnl_pct:.2f}%)\n"
+            f"당일: {sign}{pnl_krw:,.0f} 원 ({sign}{pnl_pct:.2f}%)\n"
+            f"{cum_line}"
             f"거래: {trade_count}건 (익절 {win_count} / 손절 {loss_count})"
         )
 

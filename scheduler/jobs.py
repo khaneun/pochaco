@@ -109,7 +109,16 @@ class TradingScheduler:
             except Exception as pe:
                 logger.warning(f"포트폴리오 평가액 조회 실패: {pe}")
 
-            starting_krw = self._get_daily_start_krw()
+            # 시작 총자산 = 직전 리포트의 종료 총자산 (재기동해도 유지)
+            #   직전 리포트가 없을 때만 기동 시 총자산으로 폴백
+            boot_krw = self._get_daily_start_krw()
+            starting_krw = boot_krw
+            try:
+                prev = self._repo.get_previous_daily_report(today)
+                if prev and prev.ending_krw > 0:
+                    starting_krw = prev.ending_krw
+            except Exception as re_:
+                logger.warning(f"[일별 리포트] 직전 리포트 조회 실패 — 기동 자산으로 폴백: {re_}")
 
             recent = self._repo.get_recent_trades(200)
             today_trades = [
@@ -147,6 +156,7 @@ class TradingScheduler:
                         pnl_pct=report.pnl_pct,
                         trade_count=len(today_trades),
                         win_count=win_count,
+                        boot_krw=boot_krw,
                     )
                 except Exception as ne:
                     logger.warning(f"텔레그램 일별 리포트 알림 실패: {ne}")
